@@ -1,5 +1,8 @@
+mod techno;
+use crate::Result;
 use std::f32::consts::TAU;
 use std::io::{self, Write};
+use std::{fs::File, io::BufWriter, path::Path, process::Command};
 
 pub const RATE: usize = 24000;
 const HOP: usize = 240; // Ten milliseconds per analysis frame.
@@ -171,4 +174,52 @@ pub fn arrange(samples: &[f32], score: &Score, bits: u8, mut out: impl Write) ->
         out.write_all(&((value * 32767.0) as i16).to_le_bytes())?;
     }
     out.flush()
+}
+pub fn decode(input: &Path) -> Result<Vec<f32>> {
+    let output = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(input)
+        .args([
+            "-map", "0:a:0", "-ac", "1", "-ar", "24000", "-f", "f32le", "pipe:1",
+        ])
+        .output()?;
+    if !output.status.success() {
+        return Err(String::from_utf8_lossy(&output.stderr).into_owned().into());
+    }
+    if output.stdout.is_empty() {
+        return Err("The input contains no audio samples".into());
+    }
+    Ok(output
+        .stdout
+        .chunks_exact(4)
+        .map(|p| f32::from_le_bytes(p.try_into().unwrap()))
+        .collect())
+}
+
+pub fn mix(samples: &[f32], score: &mut Score, bits: u8, melodic: bool, path: &Path) -> Result<()> {
+    let writer = BufWriter::new(File::create(path)?);
+    if melodic {
+        techno::render(score, samples.len(), bits, writer)?;
+    } else {
+        arrange(samples, score, bits, writer)?;
+    }
+    Ok(())
+}
+
+pub fn export(input: &Path, raw: bool, output: &Path) -> Result<()> {
+    let mut cmd = Command::new("ffmpeg");
+    cmd.args(["-nostdin", "-v", "error"]);
+    if raw {
+        cmd.args(["-f", "s16le", "-ar", "24000", "-ac", "1"]);
+    }
+    let status = cmd
+        .arg("-i")
+        .arg(input)
+        .args(["-map", "0:a:0"])
+        .arg(output)
+        .status()?;
+    if !status.success() {
+        return Err("Audio export failed".into());
+    }
+    Ok(())
 }
