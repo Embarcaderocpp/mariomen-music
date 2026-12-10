@@ -1,0 +1,6 @@
+[package]
+name = "mariomen-music"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Render an electronic arrangement and a beat-synchronised island adventure"
